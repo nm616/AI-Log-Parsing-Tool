@@ -1,0 +1,43 @@
+name: Release
+
+# Push a version tag (e.g. v0.1.1) to build the Windows installer on a clean
+# runner and publish it (+ latest.yml) to GitHub Releases. The app auto-updates
+# from those releases. Uses the built-in GITHUB_TOKEN — no personal token needed.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write # allow creating the release / uploading assets
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify tag matches package.json version
+        shell: pwsh
+        run: |
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          if ($pkg -ne $tag) {
+            Write-Error "Tag '$tag' does not match package.json version '$pkg'. Bump the version, commit, then tag."
+            exit 1
+          }
+          Write-Host "Releasing version $pkg"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run publish

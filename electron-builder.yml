@@ -18,6 +18,8 @@ publish:
   provider: github
   owner: nm616
   repo: AI-Log-Parsing-Tool
+  # Publish immediately (not a draft) so auto-update picks the release up.
+  releaseType: release
 win:
   target: nsis
   artifactName: ${productName}-${version}-Setup.${ext}
