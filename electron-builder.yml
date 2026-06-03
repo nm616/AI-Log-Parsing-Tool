@@ -1,0 +1,30 @@
+appId: com.avasure.ailogparser
+productName: AI Log Parser
+directories:
+  output: release
+  buildResources: build
+# Bundle the built output plus production deps (yauzl, @anthropic-ai/sdk).
+files:
+  - out/**/*
+  - package.json
+# worker_threads loads this file by path; keep it outside the asar so the
+# Worker can spawn it reliably.
+asarUnpack:
+  - out/main/indexer.worker.js
+# Auto-update source. Replace owner/repo with your GitHub repo. The app reads
+# this to find new releases; `npm run publish` (with GH_TOKEN set) uploads the
+# installer + latest.yml to that repo's Releases.
+publish:
+  provider: github
+  owner: nm616
+  repo: AI-Log-Parsing-Tool
+win:
+  target: nsis
+  artifactName: ${productName}-${version}-Setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+# Add build/icon.ico (256x256) for a custom app/installer icon; until then the
+# default Electron icon is used.

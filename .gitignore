@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+release/
+*.log
+.DS_Store
+.vite/
+.tmp-*/
+
+# Real device log bundles — large and contain IPs/MACs/session IDs.
+# Keep these local; never commit to a public repo.
+Reference Logs/
+
+# Local secrets / settings written at runtime live in the OS userData dir, not here.

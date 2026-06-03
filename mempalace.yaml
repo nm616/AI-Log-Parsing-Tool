@@ -1,0 +1,10 @@
+wing: ai_log_parser
+rooms:
+- name: reference_logs
+  description: Files from Reference Logs/
+  keywords:
+  - reference_logs
+  - reference logs
+- name: general
+  description: Files that don't fit other rooms
+  keywords: []
