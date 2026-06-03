@@ -1,6 +1,6 @@
 {
   "name": "ai-log-parser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AI-assisted log parser and viewer for AvaSure EPEE log bundles",
   "main": "./out/main/index.js",
   "author": "AvaSure",
