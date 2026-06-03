@@ -225,6 +225,14 @@ export interface TimeSeriesData {
   maxMs: number | null
 }
 
+/** A run of >=2 byte-identical consecutive lines (for collapsing duplicates). */
+export interface DupRun {
+  /** Zero-based index of the first line in the run. */
+  start: number
+  /** Number of identical lines (>= 2). */
+  len: number
+}
+
 /** Fetch specific (possibly non-contiguous) lines, e.g. a filtered result set. */
 export interface LinesAtRequest {
   bundleId: string
@@ -358,6 +366,8 @@ export interface Api {
   getLinesAt: (req: LinesAtRequest) => Promise<LinesAtResult>
   /** Discover the distinct line categories in a file (sorted by frequency). */
   getCategories: (bundleId: string, relPath: string) => Promise<LogCategory[]>
+  /** Find runs of consecutive byte-identical lines (for collapsing duplicates). */
+  getDuplicateRuns: (bundleId: string, relPath: string) => Promise<DupRun[]>
   /** Time-bucketed counts per category (or overall) for graphing. */
   getTimeSeries: (req: TimeSeriesRequest) => Promise<TimeSeriesData>
   /** Individual matched events (no bucketing) for the scatter/timeline view. */
@@ -392,6 +402,7 @@ export const Channels = {
   searchFile: 'file:search',
   getLinesAt: 'file:getLinesAt',
   getCategories: 'file:getCategories',
+  getDuplicateRuns: 'file:getDuplicateRuns',
   getTimeSeries: 'file:getTimeSeries',
   getEvents: 'file:getEvents',
   getClaudeSettings: 'claude:getSettings',

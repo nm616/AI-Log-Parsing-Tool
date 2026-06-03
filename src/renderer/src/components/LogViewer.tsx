@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import type { FileMeta, IndexProgress, ParsedFields } from '@shared/types'
+import type { DupRun, FileMeta, IndexProgress, ParsedFields } from '@shared/types'
 import { useStore, fileKey } from '../store'
 import { convertLineTz } from '../tz'
+import { buildCollapseModel } from '../collapse'
 
 const CHUNK = 1000 // lines fetched per request in full-file mode
 const ROW_HEIGHT = 18
@@ -31,21 +32,22 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
   const toggleBookmark = useStore((s) => s.toggleBookmark)
   const setLineEdit = useStore((s) => s.setLineEdit)
   const timezone = useStore((s) => s.timezone)
+  const collapseDupes = useStore((s) => s.collapseDupes)
 
   const fk = fileKey(bundleId, relPath)
-  const bookmarkSet = useMemo(
-    () => new Set(bookmarksByFile[fk] ?? []),
-    [bookmarksByFile, fk]
-  )
+  const bookmarkSet = useMemo(() => new Set(bookmarksByFile[fk] ?? []), [bookmarksByFile, fk])
   const fileEdits = editsByFile[fk] ?? {}
 
   const [editingLine, setEditingLine] = useState<number | null>(null)
   const [editValue, setEditValue] = useState('')
 
+  // Duplicate-run folding state.
+  const [dupRuns, setDupRuns] = useState<DupRun[] | null>(null)
+  const [collapsedSet, setCollapsedSet] = useState<Set<number>>(new Set())
+
   const filtered = search.filterMode && search.matches !== null
   const matches = search.matches
 
-  // Cache keyed by *absolute* line index (works in both full and filtered modes).
   const cache = useRef<Map<number, RowData>>(new Map())
   const loadedChunks = useRef<Set<number>>(new Set())
   const pending = useRef<Set<number>>(new Set())
@@ -57,6 +59,7 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
     [filtered, matches]
   )
 
+  // Reset everything when the file changes.
   useEffect(() => {
     let cancelled = false
     cache.current = new Map()
@@ -65,6 +68,8 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
     setMeta(null)
     setError(null)
     setProgress(null)
+    setDupRuns(null)
+    setCollapsedSet(new Set())
 
     const off = window.api.onIndexProgress((p) => {
       if (!cancelled && p.relPath === relPath && p.bundleId === bundleId) setProgress(p)
@@ -85,7 +90,38 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
     }
   }, [bundleId, relPath])
 
-  const rowCount = filtered ? (matches?.length ?? 0) : meta?.totalLines ?? 0
+  // Load duplicate runs when collapsing is enabled (default: all folded).
+  useEffect(() => {
+    if (!collapseDupes || dupRuns !== null) return
+    let cancelled = false
+    window.api
+      .getDuplicateRuns(bundleId, relPath)
+      .then((runs) => {
+        if (cancelled) return
+        setDupRuns(runs)
+        setCollapsedSet(new Set(runs.map((r) => r.start)))
+      })
+      .catch(() => {
+        if (!cancelled) setDupRuns([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [collapseDupes, dupRuns, bundleId, relPath])
+
+  const foldStartSet = useMemo(() => new Set((dupRuns ?? []).map((r) => r.start)), [dupRuns])
+  const model = useMemo(
+    () => buildCollapseModel(dupRuns ?? [], collapsedSet, meta?.totalLines ?? 0),
+    [dupRuns, collapsedSet, meta]
+  )
+
+  const collapseActive = collapseDupes && !filtered && (dupRuns?.length ?? 0) > 0
+
+  const rowCount = collapseActive
+    ? model.displayCount
+    : filtered
+      ? (matches?.length ?? 0)
+      : (meta?.totalLines ?? 0)
 
   const virtualizer = useVirtualizer({
     count: rowCount,
@@ -93,25 +129,29 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
     estimateSize: () => ROW_HEIGHT,
     overscan: 30
   })
-
   const virtualItems = virtualizer.getVirtualItems()
 
-  // Resolve a row position to its absolute line index.
+  // Underlying line for a display row (mode-aware).
   const lineAt = useCallback(
-    (rowIndex: number): number => (filtered && matches ? matches[rowIndex] : rowIndex),
-    [filtered, matches]
+    (rowIndex: number): number =>
+      collapseActive
+        ? model.resolve(rowIndex).line
+        : filtered && matches
+          ? matches[rowIndex]
+          : rowIndex,
+    [collapseActive, model, filtered, matches]
   )
 
   // Load the data needed to cover the visible range.
   useEffect(() => {
     if (!meta || virtualItems.length === 0) return
 
-    if (filtered && matches) {
-      // Batch-fetch the (possibly scattered) underlying lines not yet cached.
+    // Scattered modes (filtered or collapsed) batch arbitrary line indices.
+    if (filtered || collapseActive) {
       const need: number[] = []
       for (const vi of virtualItems) {
-        const ln = matches[vi.index]
-        if (ln === undefined) continue
+        const ln = lineAt(vi.index)
+        if (ln === undefined || ln < 0) continue
         if (!cache.current.has(ln) && !pending.current.has(ln)) {
           need.push(ln)
           pending.current.add(ln)
@@ -131,7 +171,7 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
       return
     }
 
-    // Full-file mode: fetch by contiguous chunk (one disk read per chunk).
+    // Full-file mode: fetch by contiguous chunk.
     const first = virtualItems[0].index
     const last = virtualItems[virtualItems.length - 1].index
     for (let c = Math.floor(first / CHUNK); c <= Math.floor(last / CHUNK); c++) {
@@ -150,12 +190,14 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
         })
         .catch(() => pending.current.delete(c))
     }
-  }, [meta, virtualItems, bundleId, relPath, filtered, matches])
+  }, [meta, virtualItems, bundleId, relPath, filtered, collapseActive, lineAt])
 
-  // Scroll to the current match when navigation fires (full-file mode).
+  // Scroll to the current match when navigation fires.
   useEffect(() => {
     if (search.scrollTarget === null) return
-    if (filtered && matches) {
+    if (collapseActive) {
+      virtualizer.scrollToIndex(model.displayForLine(search.scrollTarget), { align: 'center' })
+    } else if (filtered && matches) {
       const pos = matches.indexOf(search.scrollTarget)
       if (pos >= 0) virtualizer.scrollToIndex(pos, { align: 'center' })
     } else {
@@ -179,13 +221,19 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
     [setSelection]
   )
 
-  const beginEdit = useCallback(
-    (lineIndex: number, currentText: string) => {
-      setEditingLine(lineIndex)
-      setEditValue(currentText)
-    },
-    []
-  )
+  const toggleCollapse = useCallback((start: number) => {
+    setCollapsedSet((prev) => {
+      const next = new Set(prev)
+      if (next.has(start)) next.delete(start)
+      else next.add(start)
+      return next
+    })
+  }, [])
+
+  const beginEdit = useCallback((lineIndex: number, currentText: string) => {
+    setEditingLine(lineIndex)
+    setEditValue(currentText)
+  }, [])
 
   const commitEdit = useCallback(() => {
     if (editingLine === null) return
@@ -217,7 +265,8 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
   if (filtered && rowCount === 0)
     return <div className="viewer-status">No lines match the current filter.</div>
 
-  const gutterWidth = `${String(meta.totalLines).length + 1}ch`
+  const digits = String(meta.totalLines).length
+  const gutterWidth = `${digits + (collapseActive ? 3 : 1)}ch`
   const currentMatchLine =
     !filtered && matches && matches.length > 0 ? matches[search.cursor] : -1
 
@@ -228,16 +277,19 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
         style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative' }}
       >
         {virtualItems.map((vi) => {
-          const ln = lineAt(vi.index)
+          const res = collapseActive
+            ? model.resolve(vi.index)
+            : { line: lineAt(vi.index), headerLen: null as number | null }
+          const ln = res.line
+          const headerLen = res.headerLen
+          const isExpandedStart = collapseActive && headerLen === null && foldStartSet.has(ln)
+          const foldable = collapseActive && (headerLen !== null || isExpandedStart)
+
           const row = cache.current.get(ln)
           const edited = Object.prototype.hasOwnProperty.call(fileEdits, ln)
-          // Raw source text (what we edit); display may have its timestamp
-          // converted to the selected timezone.
           const rawText = edited ? fileEdits[ln] : row?.text
           const text =
-            !edited && row
-              ? convertLineTz(row.text, row.fields.timestamp, timezone)
-              : rawText
+            !edited && row ? convertLineTz(row.text, row.fields.timestamp, timezone) : rawText
           const level = row?.fields.level ?? 'UNKNOWN'
           const selected =
             selection && ln >= selection.startLine && ln <= selection.endLine
@@ -256,7 +308,8 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
                 isMatch ? 'match' : '',
                 isCurrent ? 'current-match' : '',
                 bookmarked ? 'bookmarked' : '',
-                edited ? 'edited' : ''
+                edited ? 'edited' : '',
+                headerLen !== null ? 'dup-header' : ''
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -281,6 +334,21 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
                   toggleBookmark(fk, ln)
                 }}
               >
+                {collapseActive &&
+                  (foldable ? (
+                    <span
+                      className="fold-arrow"
+                      title={headerLen !== null ? 'Expand duplicates' : 'Collapse duplicates'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleCollapse(ln)
+                      }}
+                    >
+                      {headerLen !== null ? '▸' : '▾'}
+                    </span>
+                  ) : (
+                    <span className="fold-arrow spacer" />
+                  ))}
                 <span className="bookmark-dot">{bookmarked ? '●' : ''}</span>
                 {ln + 1}
               </span>
@@ -303,7 +371,10 @@ export function LogViewer({ bundleId, relPath }: LogViewerProps): JSX.Element {
                   }}
                 />
               ) : (
-                <span className="content">{text !== undefined ? text : ' '}</span>
+                <span className="content">
+                  {text !== undefined ? text : ' '}
+                  {headerLen !== null && <span className="dup-badge">×{headerLen}</span>}
+                </span>
               )}
             </div>
           )

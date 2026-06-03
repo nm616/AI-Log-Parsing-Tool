@@ -26,6 +26,18 @@ function loadDock(): DockPrefs {
   return { height: DOCK_DEFAULT, collapsed: false }
 }
 
+// Easter egg: click "TZ" 7 times within 3 seconds.
+const DINO = String.raw`
+   AMAZING!
+
+               __
+              / _)
+     _.----._/ /
+    /         /
+ __/ (  | (  |
+/__.-'|_|--|_|
+`
+
 function App(): JSX.Element {
   const bundle = useStore((s) => s.bundle)
   const activeFile = useStore((s) => s.activeFile)
@@ -44,6 +56,24 @@ function App(): JSX.Element {
 
   const [dock, setDock] = useState<DockPrefs>(loadDock)
   const dragging = useRef(false)
+
+  // Easter egg state.
+  const [egg, setEgg] = useState(false)
+  const eggClicks = useRef<number[]>([])
+  const bumpEgg = (e: React.MouseEvent): void => {
+    e.preventDefault() // don't open the timezone select when tapping the "TZ" text
+    const now = Date.now()
+    eggClicks.current = [...eggClicks.current, now].filter((t) => now - t <= 3000)
+    if (eggClicks.current.length >= 7) {
+      eggClicks.current = []
+      setEgg(true)
+    }
+  }
+  useEffect(() => {
+    if (!egg) return
+    const id = setTimeout(() => setEgg(false), 4000)
+    return () => clearTimeout(id)
+  }, [egg])
 
   // Drag the divider between the file tree and the editor region.
   const startSidebarResize = useCallback(
@@ -101,7 +131,7 @@ function App(): JSX.Element {
           {opening ? 'Opening…' : 'Open bundle…'}
         </button>
         <label className="tz-picker" title="Display log timestamps in this timezone (files are UTC)">
-          <span>TZ</span>
+          <span onClick={bumpEgg}>TZ</span>
           <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
             {TIMEZONES.map((t) => (
               <option key={t.value} value={t.value}>
@@ -214,6 +244,12 @@ function App(): JSX.Element {
           <button className="toast-close" aria-label="Dismiss">
             ✕
           </button>
+        </div>
+      )}
+
+      {egg && (
+        <div className="egg-overlay" onClick={() => setEgg(false)}>
+          <pre className="egg-dino">{DINO}</pre>
         </div>
       )}
     </div>

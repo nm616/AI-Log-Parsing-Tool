@@ -309,6 +309,39 @@ body {
   background: #2a2d2e;
 }
 
+/* ---- Easter egg ---- */
+.egg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.egg-dino {
+  margin: 0;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 16px;
+  line-height: 1.1;
+  color: var(--accent);
+  text-shadow: 0 0 10px rgba(78, 201, 176, 0.6);
+  animation: egg-pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes egg-pop {
+  from {
+    transform: scale(0.3) rotate(-6deg);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+}
+
 /* ---- Toast ---- */
 .toast {
   position: fixed;
@@ -757,6 +790,34 @@ body {
   width: 0.7em;
   color: var(--warn);
   font-size: 0.7em;
+}
+
+.fold-arrow {
+  width: 1em;
+  flex: 0 0 auto;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: center;
+  font-size: 0.8em;
+}
+
+.fold-arrow.spacer {
+  color: transparent;
+  cursor: inherit;
+}
+
+.dup-badge {
+  margin-left: 0.6rem;
+  padding: 0 0.35rem;
+  font-size: 0.85em;
+  color: var(--accent);
+  background: rgba(78, 201, 176, 0.12);
+  border: 1px solid rgba(78, 201, 176, 0.4);
+  border-radius: 3px;
+}
+
+.row.dup-header {
+  background: rgba(78, 201, 176, 0.05);
 }
 
 .row.bookmarked .gutter {

@@ -42,6 +42,8 @@ const api: Api = {
   getLinesAt: (req: LinesAtRequest) => ipcRenderer.invoke(Channels.getLinesAt, req),
   getCategories: (bundleId: string, relPath: string) =>
     ipcRenderer.invoke(Channels.getCategories, bundleId, relPath),
+  getDuplicateRuns: (bundleId: string, relPath: string) =>
+    ipcRenderer.invoke(Channels.getDuplicateRuns, bundleId, relPath),
   getTimeSeries: (req: TimeSeriesRequest) => ipcRenderer.invoke(Channels.getTimeSeries, req),
   getEvents: (req: TimeSeriesRequest) => ipcRenderer.invoke(Channels.getEvents, req),
 

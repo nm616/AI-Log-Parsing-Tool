@@ -113,6 +113,8 @@ interface AppState {
   categoryListBusy: boolean
   /** Show the time-series graph instead of the log viewer. */
   graphMode: boolean
+  /** Collapse runs of consecutive duplicate lines in the viewer. */
+  collapseDupes: boolean
   /** Width of the left file-tree sidebar, in px. */
   treeWidth: number
   /** fileKey -> sorted bookmarked line indices. */
@@ -138,6 +140,7 @@ interface AppState {
   stepMatch: (dir: 1 | -1) => void
   loadCategories: () => Promise<void>
   setGraphMode: (on: boolean) => void
+  setCollapseDupes: (on: boolean) => void
 }
 
 function applyOpened(
@@ -179,6 +182,8 @@ export const useStore = create<AppState>((set, get) => ({
   categoryListBusy: false,
   graphMode: false,
   setGraphMode: (on) => set({ graphMode: on }),
+  collapseDupes: false,
+  setCollapseDupes: (on) => set({ collapseDupes: on }),
   treeWidth: loadJSON<number>(TREE_WIDTH_KEY, 240),
   bookmarks: loadJSON<Record<string, number[]>>(BOOKMARKS_KEY, {}),
   edits: loadJSON<Record<string, Record<number, string>>>(EDITS_KEY, {}),

@@ -12,6 +12,8 @@ export function SearchBar(): JSX.Element {
   const stepMatch = useStore((s) => s.stepMatch)
   const graphMode = useStore((s) => s.graphMode)
   const setGraphMode = useStore((s) => s.setGraphMode)
+  const collapseDupes = useStore((s) => s.collapseDupes)
+  const setCollapseDupes = useStore((s) => s.setCollapseDupes)
 
   const toggleLevel = (level: LogLevel): void => {
     const has = search.levels.includes(level)
@@ -97,6 +99,14 @@ export function SearchBar(): JSX.Element {
             onChange={(e) => updateSearch({ filterMode: e.target.checked })}
           />
           Filter
+        </label>
+        <label className="chk" title="Collapse runs of identical consecutive lines">
+          <input
+            type="checkbox"
+            checked={collapseDupes}
+            onChange={(e) => setCollapseDupes(e.target.checked)}
+          />
+          Collapse dupes
         </label>
         <button className="btn ghost" onClick={clearSearch} title="Clear search">
           ✕

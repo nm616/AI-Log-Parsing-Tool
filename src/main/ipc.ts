@@ -8,6 +8,7 @@ import type {
   LineRangeResult,
   LinesAtRequest,
   LinesAtResult,
+  DupRun,
   LogCategory,
   SearchRequest,
   SearchResult,
@@ -31,6 +32,7 @@ const indexer = new Indexer()
 // Discovered categories per file (`${bundleId}::${relPath}`) — files are
 // immutable once extracted, so this is computed once and reused.
 const categoryCache = new Map<string, LogCategory[]>()
+const dupRunCache = new Map<string, DupRun[]>()
 // Matched timed events grouped by category, keyed by filter criteria — so the
 // graph can re-bucket / re-window without re-scanning, and follows the filter.
 const matchedCache = new Map<string, TimedCache>()
@@ -74,6 +76,32 @@ async function computeCategories(bundleId: string, relPath: string): Promise<Log
     .sort((a, b) => b.count - a.count)
   categoryCache.set(cacheKey, result)
   return result
+}
+
+/** Find runs of >=2 byte-identical consecutive lines (cached per file). */
+async function computeDupRuns(bundleId: string, relPath: string): Promise<DupRun[]> {
+  const cacheKey = `${bundleId}::${relPath}`
+  const cached = dupRunCache.get(cacheKey)
+  if (cached) return cached
+  const absPath = bundles.resolvePath(bundleId, relPath)
+  if (!absPath) throw new Error(`Unknown file: ${relPath}`)
+  const runs: DupRun[] = []
+  let prev: string | null = null
+  let runStart = 0
+  let runLen = 0
+  await indexer.scanFile(absPath, (i, text) => {
+    if (prev !== null && text === prev) {
+      runLen++
+    } else {
+      if (runLen >= 2) runs.push({ start: runStart, len: runLen })
+      runStart = i
+      runLen = 1
+    }
+    prev = text
+  })
+  if (runLen >= 2) runs.push({ start: runStart, len: runLen })
+  dupRunCache.set(cacheKey, runs)
+  return runs
 }
 
 /** Search a file; when `applyFilter`, AND the active filter with the query. */
@@ -298,6 +326,12 @@ export function registerIpcHandlers(): void {
     Channels.getCategories,
     (_event, bundleId: string, relPath: string): Promise<LogCategory[]> =>
       computeCategories(bundleId, relPath)
+  )
+
+  ipcMain.handle(
+    Channels.getDuplicateRuns,
+    (_event, bundleId: string, relPath: string): Promise<DupRun[]> =>
+      computeDupRuns(bundleId, relPath)
   )
 
   ipcMain.handle(
