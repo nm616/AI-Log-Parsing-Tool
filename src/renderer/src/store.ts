@@ -56,6 +56,14 @@ export interface RecentBundle {
   name: string
 }
 
+/** A remembered search query (filter history). */
+export interface HistoryEntry {
+  text: string
+  regex: boolean
+  caseInsensitive: boolean
+}
+const HISTORY_MAX = 25
+
 function loadRecents(): RecentBundle[] {
   try {
     const raw = localStorage.getItem(RECENTS_KEY)
@@ -77,6 +85,9 @@ const TREE_WIDTH_KEY = 'ai-log-parser.treeWidth'
 const BOOKMARKS_KEY = 'ai-log-parser.bookmarks'
 const EDITS_KEY = 'ai-log-parser.edits'
 const TIMEZONE_KEY = 'ai-log-parser.timezone'
+const HISTORY_KEY = 'ai-log-parser.searchHistory'
+const RESULTS_PANEL_KEY = 'ai-log-parser.resultsPanel'
+const RESULTS_HEIGHT_KEY = 'ai-log-parser.resultsHeight'
 
 /** Stable per-file key for bookmark/edit maps. */
 export function fileKey(bundleId: string, relPath: string): string {
@@ -123,6 +134,12 @@ interface AppState {
   edits: Record<string, Record<number, string>>
   /** Timezone to display log timestamps in ('UTC', 'local', or an IANA zone). */
   timezone: string
+  /** Recent search queries (most recent first). */
+  searchHistory: HistoryEntry[]
+  /** Show the Notepad++-style results pane (split) when a search has matches. */
+  resultsPanel: boolean
+  /** Height of the results pane, in px. */
+  resultsHeight: number
 
   openBundle: () => Promise<void>
   openRecent: (path: string) => Promise<void>
@@ -141,6 +158,12 @@ interface AppState {
   loadCategories: () => Promise<void>
   setGraphMode: (on: boolean) => void
   setCollapseDupes: (on: boolean) => void
+  applyHistory: (entry: HistoryEntry) => Promise<void>
+  clearHistory: () => void
+  setResultsPanel: (on: boolean) => void
+  setResultsHeight: (h: number) => void
+  /** Jump the main viewer to a line (scroll + select); used by the results pane. */
+  jumpToLine: (line: number) => void
 }
 
 function applyOpened(
@@ -188,6 +211,40 @@ export const useStore = create<AppState>((set, get) => ({
   bookmarks: loadJSON<Record<string, number[]>>(BOOKMARKS_KEY, {}),
   edits: loadJSON<Record<string, Record<number, string>>>(EDITS_KEY, {}),
   timezone: loadJSON<string>(TIMEZONE_KEY, 'UTC'),
+  searchHistory: loadJSON<HistoryEntry[]>(HISTORY_KEY, []),
+  resultsPanel: loadJSON<boolean>(RESULTS_PANEL_KEY, true),
+  resultsHeight: loadJSON<number>(RESULTS_HEIGHT_KEY, 220),
+
+  applyHistory: async (entry) => {
+    set({ search: { ...get().search, ...entry } })
+    await get().runSearch()
+  },
+  clearHistory: () => {
+    saveJSON(HISTORY_KEY, [])
+    set({ searchHistory: [] })
+  },
+  setResultsPanel: (on) => {
+    saveJSON(RESULTS_PANEL_KEY, on)
+    set({ resultsPanel: on })
+  },
+  setResultsHeight: (h) => {
+    const clamped = Math.min(800, Math.max(80, Math.round(h)))
+    saveJSON(RESULTS_HEIGHT_KEY, clamped)
+    set({ resultsHeight: clamped })
+  },
+  jumpToLine: (line) => {
+    const s = get().search
+    const idx = s.matches ? s.matches.indexOf(line) : -1
+    set({
+      selection: { startLine: line, endLine: line },
+      search: {
+        ...s,
+        scrollTarget: line,
+        scrollNonce: s.scrollNonce + 1,
+        cursor: idx >= 0 ? idx : s.cursor
+      }
+    })
+  },
 
   setTimezone: (tz) => {
     saveJSON(TIMEZONE_KEY, tz)
@@ -290,7 +347,25 @@ export const useStore = create<AppState>((set, get) => ({
         categories: search.categories
       })
       const cur = get().search
+      // Record the typed query in filter history (dedup, most-recent first).
+      let searchHistory = get().searchHistory
+      if (cur.text.trim()) {
+        const entry: HistoryEntry = {
+          text: cur.text,
+          regex: cur.regex,
+          caseInsensitive: cur.caseInsensitive
+        }
+        searchHistory = [
+          entry,
+          ...searchHistory.filter(
+            (h) =>
+              !(h.text === entry.text && h.regex === entry.regex && h.caseInsensitive === entry.caseInsensitive)
+          )
+        ].slice(0, HISTORY_MAX)
+        saveJSON(HISTORY_KEY, searchHistory)
+      }
       set({
+        searchHistory,
         search: {
           ...cur,
           matches: res.matches,

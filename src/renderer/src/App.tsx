@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileTree } from './components/FileTree'
 import { LogViewer } from './components/LogViewer'
 import { GraphPanel } from './components/GraphPanel'
+import { ResultsPane } from './components/ResultsPane'
 import { SearchBar } from './components/SearchBar'
 import AIPanel from './components/AIPanel'
 import { useStore } from './store'
@@ -49,6 +50,10 @@ function App(): JSX.Element {
   const openRecent = useStore((s) => s.openRecent)
   const dismissError = useStore((s) => s.dismissError)
   const graphMode = useStore((s) => s.graphMode)
+  const resultsPanel = useStore((s) => s.resultsPanel)
+  const resultsHeight = useStore((s) => s.resultsHeight)
+  const setResultsHeight = useStore((s) => s.setResultsHeight)
+  const hasMatches = useStore((s) => (s.search.matches?.length ?? 0) > 0)
   const treeWidth = useStore((s) => s.treeWidth)
   const setTreeWidth = useStore((s) => s.setTreeWidth)
   const timezone = useStore((s) => s.timezone)
@@ -56,6 +61,27 @@ function App(): JSX.Element {
 
   const [dock, setDock] = useState<DockPrefs>(loadDock)
   const dragging = useRef(false)
+  const splitRef = useRef<HTMLDivElement>(null)
+
+  // Drag the divider between the log viewer and the results pane.
+  const startResultsResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault()
+      const onMove = (ev: MouseEvent): void => {
+        const rect = splitRef.current?.getBoundingClientRect()
+        if (rect) setResultsHeight(rect.bottom - ev.clientY)
+      }
+      const onUp = (): void => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        document.body.style.cursor = ''
+      }
+      document.body.style.cursor = 'row-resize'
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [setResultsHeight]
+  )
 
   // Easter egg state.
   const [egg, setEgg] = useState(false)
@@ -161,11 +187,28 @@ function App(): JSX.Element {
                 {graphMode ? (
                   <GraphPanel />
                 ) : (
-                  <LogViewer
-                    key={`${bundle.id}:${activeFile}`}
-                    bundleId={bundle.id}
-                    relPath={activeFile}
-                  />
+                  <div className="viewer-split" ref={splitRef}>
+                    <div className="viewer-top">
+                      <LogViewer
+                        key={`${bundle.id}:${activeFile}`}
+                        bundleId={bundle.id}
+                        relPath={activeFile}
+                      />
+                    </div>
+                    {resultsPanel && hasMatches && (
+                      <>
+                        <div
+                          className="split-resize"
+                          onMouseDown={startResultsResize}
+                          role="separator"
+                          aria-orientation="horizontal"
+                        />
+                        <div className="results-dock" style={{ height: `${resultsHeight}px` }}>
+                          <ResultsPane bundleId={bundle.id} relPath={activeFile} />
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
               </>
             ) : (

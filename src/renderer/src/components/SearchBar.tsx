@@ -1,6 +1,7 @@
 import { useStore } from '../store'
 import type { LogLevel } from '@shared/types'
 import { CategoryFilter } from './CategoryFilter'
+import { SearchHistory } from './SearchHistory'
 
 const LEVELS: LogLevel[] = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'UNKNOWN']
 
@@ -14,6 +15,8 @@ export function SearchBar(): JSX.Element {
   const setGraphMode = useStore((s) => s.setGraphMode)
   const collapseDupes = useStore((s) => s.collapseDupes)
   const setCollapseDupes = useStore((s) => s.setCollapseDupes)
+  const resultsPanel = useStore((s) => s.resultsPanel)
+  const setResultsPanel = useStore((s) => s.setResultsPanel)
 
   const toggleLevel = (level: LogLevel): void => {
     const has = search.levels.includes(level)
@@ -48,6 +51,7 @@ export function SearchBar(): JSX.Element {
             if (e.key === 'Escape') clearSearch()
           }}
         />
+        <SearchHistory />
         <label className="chk" title="Interpret search text as a regular expression">
           <input
             type="checkbox"
@@ -107,6 +111,14 @@ export function SearchBar(): JSX.Element {
             onChange={(e) => setCollapseDupes(e.target.checked)}
           />
           Collapse dupes
+        </label>
+        <label className="chk" title="Show search results in a split pane (double-click to jump)">
+          <input
+            type="checkbox"
+            checked={resultsPanel}
+            onChange={(e) => setResultsPanel(e.target.checked)}
+          />
+          Results pane
         </label>
         <button className="btn ghost" onClick={clearSearch} title="Clear search">
           ✕
